@@ -1,0 +1,480 @@
+---
+title: "passionproj"
+format: docx
+editor: visual
+---
+
+## **The Core Question**
+
+All the models ask the same fundamental question: Do authoritarian actions by specific political actors (e.g., the military, ruling party, head of state) predict declines in democratic quality? Democratic quality is measured by V-Dem's polyarchy index (`v2x_polyarchy`), which runs from 0 to 1.​
+
+Existing scholarship on democratic backsliding tends to treat it as a macro-level phenomenon, focusing on broad structural drivers like economic crisis, polarization, or populist leadership (Haggard and Kaufman 2021; Bermeo 2016). We take a different approach by disaggregating authoritarian actions to the actor level, asking not just *whether* democracy declines but *whose actions* predict that decline.
+
+## Introduction
+
+This analysis examines how different types of authoritarian actions by various political actors affect democratic quality, measured by V-Dem's polyarchy index (`v2x_polyarchy`). We use a two-part modeling approach that separates whether an actor is involved at all (extensive margin) from how many actions they take once involved (intensive margin). The sample is restricted to countries that are or have ever been classified as electoral democracies under V-Dem's Regimes of the World (`v2x_regime`) typology.
+
+## Methodology
+
+### Data sets
+
+#### **DEED v7**
+
+The Democratic Erosion Event Dataset (DEED) is maintained by the Democratic Erosion Consortium, a nonpartisan, cross-university collaboration focused on studying democratic backsliding. DEED v7 contains 23,421 event observations related to democratic erosion and autocratic consolidation across 156 countries from 2000 to 2023. Events are hand-coded by trained coders who transform qualitative descriptions—drawn from student-written case studies and Freedom House country reports—into discrete event types according to the DEC's analytic framework.
+
+Each event is classified into one of four types:
+
+-   **Precursors**: Events that often precede democratic erosion (e.g., delegitimizing the judiciary, electoral fraud, media bias, polarization).
+
+-   **Symptoms**: Events where erosion is institutionalized (e.g., reduction in judicial independence, curtailed civil liberties, media repression).
+
+-   **Resistance**: Events where citizens or institutions push back against erosion (e.g., nonviolent protest, checks on executive power, increase in electoral integrity).
+
+-   **Destabilizing Events**: Events that undermine the stability of an autocratic regime (e.g., elite infighting, coups, civil war).
+
+A key feature in DEED is the **Actor** variable, which identifies the individual or institution responsible for planning, implementing, or pushing forward each erosion or resistance event. Actors are classified into four groups: Central Level (e.g., Head of State, Military, Judiciary, Ruling Party), State/Local Level (e.g., governors, state legislatures), Civil Society (e.g., social movements, media organizations, NGOs), and External Actors (e.g., foreign leaders, international organizations).
+
+## **Constructing Actor-Level Count Panels**
+
+The DEED event-level data was reshaped into two country-year panel datasets based on the type of action:
+
+1.  **Authoritarian Actions Panel**: Events classified as **Precursors** or **Symptoms** were filtered. For each country-year-actor combination, we counted the number of events. The resulting long-format data was then pivoted to wide form, so that each actor becomes a separate column containing its event count for that country-year, with zeros filled for actor-country-years with no events. Column names were cleaned with `make.names()` to ensure syntactic validity.
+
+2.  **Anti-Authoritarian Actions Panel**: Events classified as **Destabilizing Events** or **Resistance** were filtered and processed identically.
+
+Each wide-format panel was then merged with the V-Dem data yielding a final dataset where each row represents a country-year with both actor-level event counts and V-Dem institutional measures.
+
+### Actor-Level Disaggregation
+
+Existing scholarship on democratic backsliding tends to treat it as a macro-level phenomenon, focusing on broad structural drivers like economic crisis, polarization, or populist leadership (Haggard and Kaufman 2021; Bermeo 2016). We take a different approach by disaggregating backsliding to the actor level, asking not just *whether* democracy declines but *whose actions* predict that decline. Our results show that the armed forces, police, judiciary, and ruling party each have independent, statistically significant effects on democratic quality — even after controlling for head-of-state behavior. This suggests that executive aggrandizement, while important, is only one piece of a larger institutional story.
+
+### A Novel Application of the Extensive-Intensive Margin Framework
+
+We borrow the extensive/intensive margin framework from the trade and conflict literature (Kim, Londregan, and Ratkovic 2019) and apply it to democratic erosion. To our knowledge, this is the first application of a two-part model to the study of backsliding. Our key finding — that the extensive margin is a stronger predictor than the intensive margin — suggests that the *onset* of authoritarian behavior by a given institution is the critical signal, rather than the subsequent escalation. For early warning systems, monitoring whether new actors enter the authoritarian space may be more valuable than tracking the volume of actions by already-involved actors.
+
+### Sample Restriction to Electoral Democracies
+
+Finally, we deliberately restrict our analysis to countries that are or have ever been electoral democracies. Much quantitative work on backsliding pools all regime types, which dilutes the signal from the cases where democratic erosion is most theoretically meaningful. By focusing on electoral democracies — regimes that have democratic procedures but may lack deeper liberal protections — we isolate the set of countries most vulnerable to the gradual, institutional form of backsliding that defines the current global wave of autocratization.
+
+```{r}
+#| include: false
+
+library(tidyverse)
+library(fixest)
+authoritarian_counts <- read_csv("authoritarian_counts.csv")%>%
+   rename(year = Year_1)
+  
+
+# Step 1: Get actor column names (starting at column 7)
+actor_cols <- colnames(authoritarian_counts)[7:ncol(authoritarian_counts)]
+
+# Step 2: Create binary indicators (any action vs none)
+authoritarian_counts <- authoritarian_counts %>%
+  mutate(across(all_of(actor_cols), 
+                ~ ifelse(. > 0, 1, 0), 
+                .names = "any_{.col}"))
+
+# Step 3: Create count-if-active variables (count only when > 0, otherwise NA or 0)
+authoritarian_counts <- authoritarian_counts %>%
+  mutate(across(all_of(actor_cols), 
+                ~ ifelse(. > 0, ., 0), 
+                .names = "{.col}_count_if_active"))
+
+# Step 4: Build the formula automatically
+# Create vector of predictor pairs: any_X + X_count_if_active
+predictor_pairs <- paste0("any_", actor_cols, " + ", actor_cols, "_count_if_active")
+all_predictors <- paste(predictor_pairs, collapse = " + ")
+
+# Create full formula string
+formula_str <- paste0("v2x_polyarchy ~ ", all_predictors, " | Country + year")
+
+# Step 5: Run the model
+model_twopart <- feols(as.formula(formula_str), data = authoritarian_counts)
+
+# View results
+summary(model_twopart)
+
+
+
+
+```
+
+```{r}
+#| include: false
+library(knitr)
+
+# Extract coefficients into a table
+coef_table <- as.data.frame(summary(model_twopart)$coeftable)
+coef_table$predictor <- rownames(coef_table)
+
+# Filter for significant results (p < 0.05)
+sig_table <- coef_table %>%
+  filter(`Pr(>|t|)` < 0.05) %>%
+  mutate(
+    # Clean up predictor names for readability
+    predictor = str_remove_all(predictor, "any_|\\.count_if_active"),
+    predictor = str_replace_all(predictor, "\\.", " "),
+    # Round for readability
+    Estimate = round(Estimate, 4),
+    `Std. Error` = round(`Std. Error`, 4),
+    `t value` = round(`t value`, 3),
+    `p value` = round(`Pr(>|t|)`, 4),
+    # Add significance stars
+    stars = case_when(
+      `Pr(>|t|)` < 0.001 ~ "***",
+      `Pr(>|t|)` < 0.01  ~ "**",
+      `Pr(>|t|)` < 0.05  ~ "*",
+      TRUE ~ ""
+    )
+  ) %>%
+  select(predictor, Estimate, `Std. Error`, `t value`, `p value`, stars) %>%
+  arrange(desc(abs(Estimate)))
+
+# Print as a clean table
+kable(sig_table, 
+      caption = "Significant Predictors of Polyarchy Score (p < 0.05)",
+      col.names = c("Actor", "Estimate", "Std. Error", "t value", "p value", "Sig."),
+      align = c("l", "r", "r", "r", "r", "c"))
+
+```
+
+```{r}
+#| include: false
+library(tidyverse)
+library(fixest)
+authoritarian_counts <- read_csv("authoritarian_counts.csv")%>%
+   rename(year = Year_1)
+# NEW: restrict to (ever) electoral democracies using the text v2x_regime
+authoritarian_ed <- authoritarian_counts %>%
+  group_by(Country) %>%
+  mutate(ever_electdem = any(v2x_regime == "2", na.rm = TRUE)) %>%
+  ungroup() %>%
+  filter(v2x_regime == "2" | ever_electdem)
+
+# Use the same actor_cols definition as before
+actor_cols <- colnames(authoritarian_ed)[7:ncol(authoritarian_ed)]
+
+# Recreate the two-part predictors on this restricted sample
+authoritarian_ed <- authoritarian_ed %>%
+  mutate(across(all_of(actor_cols),
+                ~ ifelse(. > 0, 1, 0),
+                .names = "any_{.col}")) %>%
+  mutate(across(all_of(actor_cols),
+                ~ ifelse(. > 0, ., 0),
+                .names = "{.col}_count_if_active"))
+
+# Build formula as before
+predictor_pairs <- paste0("any_", actor_cols, " + ", actor_cols, "_count_if_active")
+all_predictors <- paste(predictor_pairs, collapse = " + ")
+
+formula_str_ed <- paste0("v2x_polyarchy ~ ", all_predictors, " | Country + year")
+
+# NEW model only for (ever) electoral democracies
+model_twopart_ed <- feols(as.formula(formula_str_ed), data = authoritarian_ed)
+
+summary(model_twopart_ed)
+
+```
+
+## Interpreting the Two-Part Model
+
+Our model includes two types of predictors for each actor:
+
+### The `any_` Variables (Extensive Margin)
+
+The coefficient on `any_ActorName` tells you the effect of an actor showing up at all versus being completely absent. For example, if `any_Military` has a coefficient of −0.03, it means that when the military takes any authoritarian action (compared to taking none), polyarchy drops by 0.03 points, holding all else constant.
+
+### The `_count_if_active` Variables (Intensive Margin)
+
+The coefficient on `ActorName_count_if_active` tells you the marginal effect of each additional action, given that the actor is already active. For example, if `Military_count_if_active` has a coefficient of −0.01, each additional military action (beyond the first) is associated with an additional 0.01-point decline in polyarchy.
+
+### Reading Them Together
+
+| Pattern | `any_X` | `X_count_if_active` | Interpretation |
+|----|----|----|----|
+| Same direction (both −) | − | − | Actor presence hurts democracy, and escalation makes it worse |
+| Same direction (both +) | \+ | \+ | Actor presence helps democracy, and more action helps further |
+| Opposite (+ then −) | \+ | − | First action correlates positively, but escalation reverses the effect |
+| Opposite (− then +) | − | \+ | First action correlates negatively, but escalation dampens or reverses the harm |
+
+When signs are opposite, the net effect at a given level of activity is:
+
+$$\hat{\beta}_{\text{any}} \times 1 + \hat{\beta}_{\text{count}} \times n$$
+
+If `any_` = +0.05 and `count_if_active` = −0.03, then 1 action nets +0.02, 2 actions nets −0.01, and so on. There is a crossover point where the cumulative effect flips sign.
+
+## Lagged Models: Extensive, Intensive, and Combined
+
+To establish temporal ordering (last year's actions predicting this year's democracy), we lag all predictors by one year and estimate three separate models: one using only the binary indicators (extensive margin), one using only the counts (intensive margin), and a combined two-part model.
+
+```{r}
+#| include: false
+# ---- Lag all predictor variables by 1 year within each country ----
+authoritarian_ed <- authoritarian_ed %>%
+  arrange(Country, year) %>%
+  group_by(Country) %>%
+  mutate(across(starts_with("any_"), ~ lag(., 1), .names = "L1_{.col}")) %>%
+  mutate(across(ends_with("_count_if_active"), ~ lag(., 1), .names = "L1_{.col}")) %>%
+  ungroup()
+
+# ---- Model 1: Extensive margin only (lagged any_ variables) ----
+L1_any_vars <- paste0("L1_any_", actor_cols)
+formula_any <- paste0("v2x_polyarchy ~ ", paste(L1_any_vars, collapse = " + "), " | Country + year")
+
+model_any <- feols(as.formula(formula_any), data = authoritarian_ed)
+
+summary(model_any)
+
+# ---- Model 2: Intensive margin only (lagged count_if_active variables) ----
+L1_count_vars <- paste0("L1_", actor_cols, "_count_if_active")
+formula_count <- paste0("v2x_polyarchy ~ ", paste(L1_count_vars, collapse = " + "), " | Country + year")
+
+model_count <- feols(as.formula(formula_count), data = authoritarian_ed)
+
+summary(model_count)
+
+# ---- Model 3: Combined two-part (lagged) ----
+predictor_pairs_lag <- paste0("L1_any_", actor_cols, " + L1_", actor_cols, "_count_if_active")
+all_predictors_lag <- paste(predictor_pairs_lag, collapse = " + ")
+formula_twopart_lag <- paste0("v2x_polyarchy ~ ", all_predictors_lag, " | Country + year")
+
+model_twopart_lag <- feols(as.formula(formula_twopart_lag), data = authoritarian_ed)
+
+summary(model_twopart_lag)
+
+# ---- Compare all three ----
+etable(model_any, model_count, model_twopart_lag)
+
+```
+
+## Full Models Table
+
+The table below presents all three full models side by side. The first column shows whether each actor was active at all, the second shows the effect of each additional action, and the third combines both.
+
+```{r}
+#| echo: false
+
+library(broom)
+library(gt)
+
+# ── 1. Tidy each model ──
+tidy_ext  <- tidy(model_any, conf.int = TRUE)   |> mutate(model = "Extensive")
+tidy_int  <- tidy(model_count, conf.int = TRUE)  |> mutate(model = "Intensive")
+
+coef_df <- bind_rows(tidy_ext, tidy_int)
+
+# ── 2. Build lookup using make.names() ──
+expected_any   <- make.names(paste0("L1_any_", actor_cols))
+expected_count <- make.names(paste0("L1_", actor_cols, "_count_if_active"))
+
+any_lookup <- tibble(
+  term_mangled = expected_any,
+  actor        = actor_cols,
+  margin       = "Any"
+)
+
+count_lookup <- tibble(
+  term_mangled = expected_count,
+  actor        = actor_cols,
+  margin       = "Count"
+)
+
+lookup <- bind_rows(any_lookup, count_lookup)
+
+# ── 3. Join on mangled term names ──
+coef_df <- coef_df |>
+  mutate(term_mangled = make.names(term)) |>
+  left_join(lookup, by = "term_mangled") |>
+  filter(!is.na(actor))
+
+# ── 4. Clean actor labels ──
+coef_df <- coef_df |>
+  mutate(
+    actor_label = actor |>
+      str_replace_all("_", " ") |>
+      str_to_title()
+  )
+
+# ── 5. Format cells ──
+coef_df <- coef_df |>
+  mutate(
+    stars = case_when(
+      p.value < 0.01 ~ "***",
+      p.value < 0.05 ~ "**",
+      p.value < 0.10 ~ "*",
+      TRUE ~ ""
+    ),
+    cell = paste0(sprintf("%.3f", estimate), stars, " (", sprintf("%.3f", std.error), ")")
+  )
+
+# ── 6. Pivot wide ──
+wide <- coef_df |>
+  select(actor, actor_label, model, margin, cell) |>
+  pivot_wider(
+    id_cols     = c(actor, actor_label),
+    names_from  = c(model, margin),
+    values_from = cell,
+    names_sep   = "_"
+  ) |>
+  select(-actor) |>
+  rename(Actor = actor_label)
+
+col_order <- c("Actor", "Extensive_Any", "Intensive_Count")
+wide <- wide |> select(any_of(col_order))
+wide <- wide |> mutate(across(-Actor, ~ replace_na(.x, "—")))
+
+# ── 6b. GOF stats ──
+gof <- tibble(
+  Actor = c("R²", "Within R²", "Observations"),
+  Extensive_Any = c(
+    sprintf("%.3f", r2(model_any, type = "r2")),
+    sprintf("%.3f", r2(model_any, type = "wr2")),
+    format(model_any$nobs, big.mark = ",")
+  ),
+  Intensive_Count = c(
+    sprintf("%.3f", r2(model_count, type = "r2")),
+    sprintf("%.3f", r2(model_count, type = "wr2")),
+    format(model_count$nobs, big.mark = ",")
+  )
+)
+
+wide_full <- bind_rows(wide, gof)
+
+# ── 7. Build gt table ──
+wide_full |>
+  gt() |>
+  tab_header(
+    title = "Effect of Authoritarian Actions on Electoral Democracy (Lagged 1 Year)"
+  ) |>
+  cols_label(
+    Actor           = "",
+    Extensive_Any   = "Any",
+    Intensive_Count = "Count"
+  ) |>
+  tab_spanner(label = "Whether Actor Is Present",     columns = c(Extensive_Any)) |>
+  tab_spanner(label = "How Many Actions If Active",   columns = c(Intensive_Count)) |>
+  tab_style(style = cell_text(weight = "bold"), locations = cells_column_labels()) |>
+  tab_style(style = cell_text(weight = "bold"), locations = cells_title()) |>
+  tab_style(
+    style = cell_text(style = "italic"),
+    locations = cells_body(rows = Actor %in% c("R²", "Within R²", "Observations"))
+  ) |>
+  tab_style(
+    style = cell_borders(sides = "top", weight = px(1.5)),
+    locations = cells_body(rows = Actor == "R²")
+  ) |>
+  tab_source_note(source_note = "Standard errors in parentheses.") |>
+  tab_source_note(source_note = "All models include country and year fixed effects.") |>
+  tab_source_note(source_note = "All independent variables lagged by one year.") |>
+  tab_source_note(source_note = "* p < 0.1, ** p < 0.05, *** p < 0.01") |>
+  opt_row_striping() |>
+  tab_options(
+    table.font.size = px(12), heading.title.font.size = px(14),
+    column_labels.border.bottom.width = px(2),
+    table_body.hlines.width = px(0),
+    table.border.top.width = px(2), table.border.bottom.width = px(2)
+  )
+
+```
+
+## **Actors Associated with Democratic Decline (Negative Coefficients)**
+
+**Armed Forces / Military (p \< 0.01 in both models)**
+
+-   Extensive margin: −0.037 (SE = 0.009)
+
+-   Intensive margin: −0.030 (SE = 0.005)
+
+When the military engages in *any* authoritarian action, polyarchy drops by approximately 0.037 points in the following year, holding all else constant. Each additional military action (conditional on being active) is associated with a further 0.030-point decline. Both coefficients are negative and highly significant (p \< 0.01), indicating that military involvement in authoritarian behavior is one of the strongest and most consistent predictors of democratic erosion in the dataset. This aligns with the historical literature on military coups and civil-military relations as threats to democracy, but also captures subtler forms of military involvement such as threats, repression, or political interference that fall short of outright coups.​
+
+**Head of State / President / Prime Minister (p \< 0.01 in both models)**
+
+-   Extensive margin: −0.016 (SE = 0.005)
+
+-   Intensive margin: −0.007 (SE = 0.002)
+
+Any authoritarian action by the head of state predicts a 0.016-point decline in polyarchy, and each additional action predicts a further 0.007-point decline. Both effects are significant at the 1% level. This is entirely consistent with the literature on executive aggrandizement as the primary pathway of contemporary democratic backsliding. The magnitude is smaller than the military coefficient, which may reflect the fact that executive actions are more common (and thus more broadly distributed in their effects) while military interventions are rarer but more disruptive.​
+
+**Ruling Party (p \< 0.01 in both models)**
+
+-   Extensive margin: −0.021 (SE = 0.007)
+
+-   Intensive margin: −0.011 (SE = 0.003)
+
+Authoritarian actions by the ruling party predict a 0.021-point drop when the party becomes active and an additional 0.011-point drop per additional action. This resonates strongly with Haggard and Kaufman's (2021) emphasis on legislative capture as a mechanism of backsliding: once the ruling party controls the legislature, it becomes "a platform for all these other abuses," eliminating oversight and authorizing new executive powers.​
+
+**Police (p \< 0.01 in both models)**
+
+-   Extensive margin: −0.016 (SE = 0.005)
+
+-   Intensive margin: −0.007 (SE = 0.002)
+
+Police authoritarian actions mirror the head-of-state coefficients almost exactly, with a 0.016-point decline upon activation and a 0.007-point marginal decline per additional action. This likely captures phenomena such as politically motivated arrests, suppression of protests, and selective law enforcement—actions that directly constrain participation and contestation, the two pillars of polyarchy.​
+
+**The Government (p \< 0.01 in both models)**
+
+-   Extensive margin: −0.022 (SE = 0.005)
+
+-   Intensive margin: −0.016 (SE = 0.001)
+
+**Highest Court / Supreme Court (p \< 0.05 in both models)**
+
+-   Extensive margin: −0.017 (SE = 0.008)
+
+-   Intensive margin: −0.014 (SE = 0.006)
+
+When the highest court engages in authoritarian actions—such as ruling to expand executive power, gutting judicial review, or rubber-stamping anti-democratic legislation—polyarchy declines by about 0.017 points. This finding speaks to the "captured judiciary" pathway described in the backsliding literature, where courts are co-opted to legitimize authoritarian measures rather than serving as horizontal checks.​
+
+**Judiciary (p \< 0.1 in both models)**
+
+-   Extensive margin: −0.021 (SE = 0.011)
+
+-   Intensive margin: −0.015 (SE = 0.008)
+
+The broader judiciary category shows similar negative effects, though at weaker significance (p \< 0.1). Combined with the highest-court findings, these results underscore that judicial involvement in authoritarian actions—at any level—is a meaningful predictor of democratic decline.​
+
+**Legislature / Parliament (p \< 0.1 extensive; p \< 0.01 intensive)**
+
+-   Extensive margin: −0.012 (SE = 0.007)
+
+-   Intensive margin: −0.011 (SE = 0.004)
+
+Legislative authoritarian actions are marginally significant at the extensive margin but highly significant at the intensive margin. This pattern suggests that while the mere fact of legislative involvement is a weak signal, *escalation*—multiple legislative actions undermining democratic norms—is a strong predictor. This is consistent with the literature's emphasis on legislative capture as a critical mechanism: once a legislature begins passing anti-democratic legislation, the marginal effect of each additional action is reliably harmful.​
+
+**Universities / Colleges / Professors / Students (p \< 0.01 in both models)**
+
+-   Extensive margin: −0.147 (SE = 0.045)
+
+-   Intensive margin: −0.089 (SE = 0.032)
+
+## **Actors Associated with Democratic Resilience (Positive Coefficients)**
+
+**Civil Society Organizations (p \< 0.05 extensive; p \< 0.01 intensive)**
+
+-   Extensive margin: +0.033 (SE = 0.015)
+
+-   Intensive margin: +0.027 (SE = 0.009)
+
+**Domestic Terrorist Organizations (p \< 0.01 in both models)**
+
+-   Extensive margin: +0.027 (SE = 0.009)
+
+-   Intensive margin: +0.013 (SE = 0.004)
+
+**Foreign Country / Set of Countries (p \< 0.05 extensive; p \< 0.01 intensive)**
+
+-   Extensive margin: +0.027 (SE = 0.013)
+
+-   Intensive margin: +0.042 (SE = 0.009)
+
+**Foreign Terrorist Organizations (p \< 0.01 in both models)**
+
+-   Extensive margin: +0.055 (SE = 0.017)
+
+-   Intensive margin: +0.041 (SE = 0.009)
+
+**Interest Groups / PACs / Unions (p \< 0.01 intensive margin only)**
+
+-   Extensive margin: +0.020 (SE = 0.027, not significant)
+
+-   Intensive margin: +0.047 (SE = 0.017)
