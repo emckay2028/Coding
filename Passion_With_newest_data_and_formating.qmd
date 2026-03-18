@@ -34,7 +34,7 @@ Each event is classified into one of four types:
 
 A key feature in DEED is the **Actor** variable, which identifies the individual or institution responsible for planning, implementing, or pushing forward each erosion or resistance event. Actors are classified into four groups: Central Level (e.g., Head of State, Military, Judiciary, Ruling Party), State/Local Level (e.g., governors, state legislatures), Civil Society (e.g., social movements, media organizations, NGOs), and External Actors (e.g., foreign leaders, international organizations).
 
-## **Constructing Actor-Level Count Panels**
+## **Constructing Actor-Level Count Panels hi there git**
 
 The DEED event-level data was reshaped into two country-year panel datasets based on the type of action:
 
@@ -191,7 +191,7 @@ The coefficient on `ActorName_count_if_active` tells you the marginal effect of 
 ### Reading Them Together
 
 | Pattern | `any_X` | `X_count_if_active` | Interpretation |
-|----|----|----|----|
+|------------------|------------------|------------------|------------------|
 | Same direction (both −) | − | − | Actor presence hurts democracy, and escalation makes it worse |
 | Same direction (both +) | \+ | \+ | Actor presence helps democracy, and more action helps further |
 | Opposite (+ then −) | \+ | − | First action correlates positively, but escalation reverses the effect |
